@@ -1,3 +1,8 @@
+## 0.1.3
+
+- Diagnóstico de recursos bloqueados por ORB: vuelve a pedirlos y registra código HTTP, Content-Type, tamaño, redirección e inicio del cuerpo (sin cambiar la navegación).
+- Con `debug` registra el Content-Type de scripts y CSS de SIDGAD.
+
 ## 0.1.2
 
 - Trazas de depuración de la prueba Chromium en el Registro del complemento: tiempos de arranque y carga, respuestas HTTP con error, peticiones fallidas, errores de consola/JS y bloqueos.

@@ -46,6 +46,34 @@ def safe_url(raw):
     return f"{u.hostname or ''}{'/'.join(parts)}"
 
 
+def redact(text):
+    """Una línea, sin cadenas largas que puedan ser tokens."""
+    text = " ".join(text.split())
+    return re.sub(r"[A-Za-z0-9_\-]{32,}", "…", text)
+
+
+def inspect_blocked(page, league, urls):
+    """Vuelve a pedir recursos bloqueados (ORB) para ver qué devuelve realmente el servidor.
+
+    Solo registra código HTTP, Content-Type, tamaño, redirección y el inicio del cuerpo.
+    Usa el mismo contexto (cookies) y la página actual como Referer; no cambia la navegación.
+    """
+    for url in urls[:3]:
+        try:
+            r = page.request.get(url, headers={"Referer": page.url}, timeout=15000,
+                                 max_redirects=0, fail_on_status_code=False)
+            body = r.body()
+            headers = r.headers
+            log(f"liga {league}: ORB → {safe_url(url)}: HTTP {r.status}, "
+                f"content-type={headers.get('content-type', '¿?')!r}, "
+                f"bytes={len(body)}, location={safe_url(headers['location']) if 'location' in headers else '-'}, "
+                f"server={headers.get('server', '-')!r}, cf-ray={'sí' if 'cf-ray' in headers else 'no'}")
+            log(f"liga {league}: ORB → inicio del cuerpo: {redact(body[:300].decode('utf-8', 'replace'))[:200]!r}")
+        except Exception as exc:  # noqa: BLE001
+            log(f"liga {league}: ORB → no se pudo volver a pedir {safe_url(url)} "
+                f"({type(exc).__name__}: {str(exc).splitlines()[0][:150] if str(exc) else ''})")
+
+
 def save_debug(page, league, reason):
     """Guarda captura y texto visible al fallar para ver en qué estado quedó la página."""
     try:
@@ -175,6 +203,7 @@ def read_league(context, league, teams, timeout_ms):
     page = context.new_page()
     refusals = []
     stats = {"responses": 0, "errors": 0, "failed": 0}
+    orb_blocked = []
 
     def on_any_response(response):
         stats["responses"] += 1
@@ -185,9 +214,14 @@ def read_league(context, league, teams, timeout_ms):
             log(f"liga {league}: HTTP {status} {rtype} {safe_url(response.url)}")
         elif rtype in ("document", "xhr", "fetch"):
             log(f"liga {league}: HTTP {status} {rtype} {safe_url(response.url)}", debug=True)
+        elif "sidgad" in (urlsplit(response.url).hostname or "") and rtype in ("script", "stylesheet"):
+            log(f"liga {league}: HTTP {status} {rtype} {safe_url(response.url)} "
+                f"content-type={response.headers.get('content-type', '¿?')!r}", debug=True)
 
     def on_failed(request):
         stats["failed"] += 1
+        if "ORB" in (request.failure or "") and request.url not in orb_blocked:
+            orb_blocked.append(request.url)
         log(f"liga {league}: petición fallida {request.resource_type} "
             f"{safe_url(request.url)} ({request.failure})")
 
@@ -221,6 +255,11 @@ def read_league(context, league, teams, timeout_ms):
             resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             log(f"liga {league}: documento cargado en {time.monotonic() - t:.1f}s "
                 f"(HTTP {resp.status if resp else '¿?'})")
+            page.wait_for_timeout(1500)
+            if orb_blocked:
+                log(f"liga {league}: {len(orb_blocked)} recursos bloqueados por ORB; "
+                    "comprobando qué devuelve el servidor")
+                inspect_blocked(page, league, orb_blocked)
             stage = "espera de la tabla"
             t = time.monotonic()
             page.locator(TABLE + " tbody tr:has(td)").first.wait_for(

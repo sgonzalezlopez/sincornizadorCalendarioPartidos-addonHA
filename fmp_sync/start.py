@@ -54,7 +54,7 @@ def main():
             path.chmod(0o600)
     os.umask(0o077)
     os.chdir(DATA)
-    os.environ.update(FMP_DB=str(DB), FMP_PORT="8099", FMP_VERSION="0.1.2",
+    os.environ.update(FMP_DB=str(DB), FMP_PORT="8099", FMP_VERSION="0.1.3",
                       FMP_MODE="legacy" if options.get("mode") == "legacy" else "probe",
                       FMP_DEBUG="1" if options.get("debug") else "0",
                       FMP_PROBE_TIMEOUT=str(options.get("probe_timeout", 60)),
