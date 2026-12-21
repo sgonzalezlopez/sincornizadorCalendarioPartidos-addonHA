@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Competiciones y equipos</h2>
+
+{% if error %}
+  <div class="flash error">No se pudo cargar el catálogo: {{ error }}</div>
+  <div class="card muted">Reintenta en un momento. Si persiste, revisa el acceso a la web de la FMP.</div>
+{% else %}
+
+  <div class="card">
+    <div class="muted">Temporada</div>
+    <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">
+      {% for sid, sname in seasons %}
+        <a class="btn {{ '' if sid == season else 'secondary' }}"
+           href="{{ url_for('teams', season=sid) }}">{{ sname }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="muted" style="margin:0 2px 12px">
+    Despliega una competición y pulsa «Seguir» en el equipo. Se guarda al momento y se
+    sincroniza en la siguiente pasada. Los que ya sigues salen marcados.
+  </div>
+
+  {% for c in comps %}
+    {% set n_follow = c.teams | selectattr('followed') | list | length %}
+    <details class="card" {{ 'open' if n_follow else '' }}>
+      <summary style="cursor:pointer;font-weight:600">
+        {{ c.name }}
+        <span class="muted" style="font-weight:400">· {{ c.teams|length }} equipos{% if n_follow %} · sigues {{ n_follow }}{% endif %}</span>
+      </summary>
+      <table style="margin-top:12px">
+        {% for t in c.teams %}
+          <tr>
+            <td>{{ t.name }}{% if t.short %} <span class="muted">({{ t.short }})</span>{% endif %}</td>
+            <td style="width:430px">
+              <form method="post" style="display:flex;gap:8px;align-items:center;justify-content:flex-end"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="follow">
+                <input type="hidden" name="idc" value="{{ c.idc }}">
+                <input type="hidden" name="name" value="{{ t.name }}">
+                <input type="hidden" name="team_id" value="{{ t.teamId }}">
+                <input type="hidden" name="comp_name" value="{{ c.name }}">
+                <input type="hidden" name="season" value="{{ season }}">
+                <input name="prefix" value="{{ t.prefix_value }}" title="Prefijo del título del evento"
+                       style="width:200px" placeholder="Prefijo del título">
+                <button>{{ 'Guardar' if t.followed else 'Seguir' }}</button>
+              </form>
+              {% if t.followed %}
+                <form method="post" style="display:flex;justify-content:flex-end;margin-top:6px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="action" value="unfollow">
+                  <input type="hidden" name="idc" value="{{ c.idc }}">
+                  <input type="hidden" name="name" value="{{ t.name }}">
+                  <input type="hidden" name="season" value="{{ season }}">
+                  <button class="secondary" title="Dejar de seguir">✓ Siguiendo · quitar</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </table>
+    </details>
+  {% endfor %}
+
+{% endif %}
+{% endblock %}

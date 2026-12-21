@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Ejecución #{{ run.id }}</h2>
+<div class="card">
+  <div class="row">
+    <div><div class="muted">Inicio</div>{{ run.started|localtime }}</div>
+    <div><div class="muted">Fin</div>{{ run.finished|localtime }}</div>
+    <div><div class="muted">Estado</div><span class="pill {{ run.status }}">{{ run.status }}</span></div>
+    <div><div class="muted">Partidos</div>{{ run.matches }}</div>
+    <div><div class="muted">Cambios</div>+{{ run.created }} ~{{ run.updated }} −{{ run.deleted }}</div>
+  </div>
+  {% if run.message %}<div style="margin-top:12px">{{ run.message }}</div>{% endif %}
+</div>
+<h2>Log</h2>
+<pre>{{ run.log or "(sin log)" }}</pre>
+<a href="{{ url_for('dashboard') }}" class="btn secondary">← Volver</a>
+{% endblock %}

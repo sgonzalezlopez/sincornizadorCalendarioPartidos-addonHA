@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Diagnóstico de la conexión con la FMP</h2>
+<div class="card muted">
+  Comprueba paso a paso DNS, portal, permiso, API y cada liga, y compara la web de SIDGAD con
+  la última versión que funcionaba para detectar qué han cambiado. Tarda unos segundos.
+  En la Raspberry: <code>./venv/bin/python diagnostico.py --informe</code>.
+  <div style="margin-top:6px">Referencia de SIDGAD: {{ ref_fecha|localtime if ref_fecha else "aún no guardada (se guarda en el primer diagnóstico)" }}</div>
+</div>
+
+{% if results %}
+  <div class="card">
+    <table>
+      {% for state, title, detail in results %}
+      <tr>
+        <td style="width:28px">{{ {'ok':'✅','warn':'⚠️','fail':'❌','info':'ℹ️'}[state] }}</td>
+        <td><strong>{{ title }}</strong>{% if detail %}<div class="muted" style="word-break:break-word">{{ detail }}</div>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  {% if watch and watch.compare and watch.compare.diff %}
+  <h2>Qué ha cambiado en SIDGAD</h2>
+  <pre>{{ watch.compare.diff }}</pre>
+  <form method="post" action="{{ url_for('diagnostico_referencia') }}" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="muted" style="margin-bottom:10px">Cuando el sincronizador vuelva a funcionar con este cambio,
+      márcalo como referencia para que deje de avisar.</div>
+    <button class="secondary">Marcar la web actual como referencia</button>
+  </form>
+  {% endif %}
+
+  <h2>Informe para arreglarlo</h2>
+  <div class="card">
+    <div class="muted" style="margin-bottom:10px">Incluye el diagnóstico, el código de SIDGAD que habla con
+      la API, el cambio respecto a la referencia, los últimos errores y la configuración (sin secretos).
+      Pásaselo a Claude para que adapte el código.</div>
+    <a class="btn" href="{{ url_for('diagnostico_informe') }}">Descargar informe</a>
+    <button class="secondary" type="button" onclick="copiar(this)">Copiar informe</button>
+    <details style="margin-top:12px"><summary class="muted">Ver informe</summary>
+      <pre id="informe">{{ informe }}</pre></details>
+  </div>
+  <script>
+    function copiar(b) {
+      const t = document.getElementById('informe').textContent;
+      const ok = () => { b.textContent = 'Copiado ✓'; };
+      if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t).then(ok); return; }
+      const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a);
+      a.select(); try { document.execCommand('copy'); ok(); } catch (e) {} a.remove();
+    }
+  </script>
+{% endif %}
+<a href="{{ url_for('diagnostico_view', ejecutar=1) }}" class="btn"
+   data-busy="Comprobando… (unos segundos)">{{ 'Repetir diagnóstico' if results else 'Ejecutar diagnóstico' }}</a>
+{% endblock %}

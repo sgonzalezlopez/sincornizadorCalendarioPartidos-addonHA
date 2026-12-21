@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Actualizar la aplicación</h2>
+
+{% if restarting %}
+  <div class="card">
+    <div class="flash ok">Actualizado con {{ applied|length }} cambio(s). Reiniciando…</div>
+    <ul>{% for c in applied %}<li><code>{{ c.hash }}</code> {{ c.subject }} <span class="muted">{{ c.date }}</span></li>{% endfor %}</ul>
+    {% if log %}<pre>{{ log|join("\n") }}</pre>{% endif %}
+    <div class="muted" id="espera"><span class="spinner dark"></span>Reiniciando: esperando a que la aplicación vuelva a arrancar…</div>
+  </div>
+  <script>
+    // Vuelve al panel en cuanto la app responda de nuevo.
+    setTimeout(function poll() {
+      fetch("{{ url_for('dashboard') }}", {cache: "no-store"})
+        .then(function (r) { if (r.ok) location.href = "{{ url_for('actualizar') }}"; else throw 0; })
+        .catch(function () { setTimeout(poll, 2000); });
+    }, 4000);
+  </script>
+{% else %}
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  {% if info %}
+  <div class="card">
+    <div class="row">
+      <div><div class="muted">Rama</div>{{ info.branch }}</div>
+      <div><div class="muted">Versión instalada</div><code>{{ info.head.hash }}</code> · {{ info.head.date }}</div>
+    </div>
+    <div style="margin-top:10px">{{ info.head.subject }}</div>
+    {% if info.dirty %}
+      <div class="muted" style="margin-top:12px">Ficheros modificados a mano en la Raspberry
+        (se conservan al actualizar): {{ info.dirty|join(", ") }}.</div>
+    {% endif %}
+    {% if info.conflicts %}
+      <div class="flash warn" style="margin-top:12px">La actualización cambia {{ info.conflicts|join(", ") }},
+        que está modificado a mano. Hay que deshacer ese cambio antes de actualizar.</div>
+    {% endif %}
+  </div>
+
+  {% if checked %}
+    {% if info.pending %}
+      <div class="card">
+        <div><strong>{{ info.pending|length }} actualización(es) disponible(s):</strong></div>
+        <ul>{% for c in info.pending %}<li><code>{{ c.hash }}</code> {{ c.subject }} <span class="muted">{{ c.date }}</span></li>{% endfor %}</ul>
+        <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button data-busy="Actualizando… (puede tardar un minuto)">Actualizar y reiniciar</button>
+        </form>
+        <div class="muted" style="margin-top:10px">Si hay una sincronización en marcha, el reinicio espera a que termine.</div>
+      </div>
+    {% else %}
+      <div class="flash ok">Estás en la última versión de GitHub.</div>
+    {% endif %}
+    {% if info.ahead %}<div class="flash warn">La Raspberry tiene {{ info.ahead }} commit(s) que no están en GitHub.</div>{% endif %}
+  {% endif %}
+  {% endif %}
+
+  <a href="{{ url_for('actualizar', buscar=1) }}" class="btn secondary"
+     data-busy="Buscando en GitHub…">Buscar actualizaciones</a>
+{% endif %}
+{% endblock %}

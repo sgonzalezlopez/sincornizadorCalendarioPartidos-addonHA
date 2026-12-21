@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block content %}
+
+{% if probe_mode %}<div class="flash warn">Modo de prueba: Google Calendar, avisos y MQTT están desactivados. <a href="{{ url_for('browser_test') }}">Probar Chromium</a>.</div>{% endif %}
+<div class="card">
+  <div class="row" style="align-items:center">
+    <div>
+      <div class="muted">Última sincronización automática</div>
+      <div style="font-size:18px;font-weight:700;margin-top:3px">
+        {% if last_auto %}
+          {{ last_auto.finished|localtime }}
+          <span class="pill {{ last_auto.status }}" style="font-size:11px;vertical-align:middle">{{ last_auto.status }}</span>
+        {% else %}—{% endif %}
+      </div>
+      {% if last_auto and last_auto.status == 'ok' %}
+        <div class="muted" style="margin-top:3px">+{{ last_auto.created }} ~{{ last_auto.updated }} −{{ last_auto.deleted }}</div>
+      {% endif %}
+    </div>
+    <div>
+      <div class="muted">Próxima sincronización automática</div>
+      <div style="font-size:18px;font-weight:700;margin-top:3px">{{ next_run or "—" }}</div>
+      <div class="muted" style="margin-top:3px">cada {{ cfg.sync_every_hours }} h · {{ cfg.teams|length }} equipo(s)</div>
+      {% if next_retry %}<div class="muted" style="margin-top:3px;color:#e8d06a">Reintento programado: {{ next_retry }}</div>{% endif %}
+    </div>
+    <div style="flex:0">
+      {% if probe_mode %}<button disabled>Sincronización desactivada</button>{% elif running %}
+        <button disabled><span class="spinner"></span>Sincronizando…</button>
+        <div class="muted" style="margin-top:6px;font-size:12px">Se actualizará al terminar</div>
+        <script>
+          // Mientras haya una sincronización en marcha, comprobar cada 2 s y recargar al acabar.
+          (function esperar() {
+            setTimeout(function () {
+              fetch("{{ url_for('estado') }}", {cache: "no-store"}).then(r => r.json())
+                .then(function (e) { if (e.running) esperar(); else location.href = "{{ url_for('dashboard') }}"; })
+                .catch(esperar);
+            }, 2000);
+          })();
+        </script>
+      {% else %}
+        <form method="post" action="{{ url_for('sync_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button data-busy="Lanzando…">Sincronizar ahora</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+  {% if not sa_ok %}
+    <div class="flash error" style="margin:14px 0 0">
+      Falta el fichero de la cuenta de servicio (<code>{{ cfg.service_account_file }}</code>).
+      Revisa la Configuración y el README.
+    </div>
+  {% endif %}
+  {% if not cfg.calendar_id %}
+    <div class="flash warn" style="margin:14px 0 0">Falta el ID del calendario en Configuración.</div>
+  {% endif %}
+</div>
+
+<h2>Equipos seguidos</h2>
+<div class="card">
+  <table>
+    <tr><th>Equipo</th><th>Ligas</th><th>Prefijo</th></tr>
+    {% for t in cfg.teams %}
+      <tr><td>{{ t.name }}</td><td>{{ t.leagues|join(', ') }}</td><td>{{ t.prefix }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if not probe_mode %}<h2>Mantenimiento</h2>
+<div class="card">
+  <form method="post" action="{{ url_for('borrar_eventos') }}"
+        onsubmit="return confirm('¿Borrar del calendario todos los eventos creados por el sincronizador? Se pueden recrear con «Sincronizar ahora».');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="secondary" data-busy="Borrando…">Borrar eventos sincronizados</button>
+  </form>
+  <div class="muted" style="margin-top:8px">Borra solo los eventos de este sincronizador; no toca el resto del calendario.</div>
+</div>
+
+{% endif %}<h2>Últimas ejecuciones</h2>
+<div class="card">
+  {% if not runs %}
+    <div class="muted">Todavía no hay ejecuciones. Pulsa «Sincronizar ahora».</div>
+  {% else %}
+  <table>
+    <tr><th>Cuándo</th><th>Origen</th><th>Estado</th><th>Partidos</th><th>Cambios</th><th>Detalle</th></tr>
+    {% for r in runs %}
+      <tr>
+        <td>{{ r.started|localtime }}</td>
+        <td class="muted">{{ 'manual' if r.trigger == 'manual' else ('auto' if r.trigger == 'auto' else 'inicio' if r.trigger == 'inicio' else ('reintento ' ~ r.trigger[5:] if (r.trigger or '').startswith('retry') else '—')) }}</td>
+        <td><span class="pill {{ r.status }}">{{ r.status }}</span></td>
+        <td>{{ r.matches }}</td>
+        <td>{% if r.status == 'ok' %}+{{ r.created }} ~{{ r.updated }} −{{ r.deleted }}{% else %}—{% endif %}</td>
+        <td><a href="{{ url_for('run_detail', run_id=r.id) }}" class="muted">ver log</a>
+            {% if r.status == 'error' %}<br><span class="muted">{{ r.message }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+
+{% endblock %}

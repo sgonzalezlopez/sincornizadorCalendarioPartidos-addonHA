@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sincronizador de partidos · FMP</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+           margin: 0; background: #0f1115; color: #e6e8ee; }
+    header { background: #171a21; padding: 14px 20px; display: flex; gap: 20px; align-items: center;
+             border-bottom: 1px solid #262b36; position: sticky; top: 0; }
+    header h1 { font-size: 16px; margin: 0; font-weight: 700; }
+    header nav a { color: #9aa3b2; text-decoration: none; margin-right: 16px; font-size: 14px; }
+    header nav a:hover, header nav a.active { color: #fff; }
+    main { max-width: 900px; margin: 0 auto; padding: 24px 20px 60px; }
+    h2 { font-size: 15px; color: #9aa3b2; text-transform: uppercase; letter-spacing: .06em; margin: 28px 0 12px; }
+    .card { background: #171a21; border: 1px solid #262b36; border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #262b36; }
+    th { color: #9aa3b2; font-weight: 600; font-size: 12px; text-transform: uppercase; }
+    .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .ok { background: #10391f; color: #5ad17f; }
+    .error { background: #3d1a1a; color: #ff8a8a; }
+    .running { background: #0e2f45; color: #63b8e8; }
+    .skipped { background: #333; color: #bbb; }
+    button, .btn { background: #2d6cdf; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px;
+            font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+    button:hover, .btn:hover { background: #3b7af0; }
+    button.secondary { background: #2a2f3a; }
+    input, textarea, select { width: 100%; background: #0f1115; color: #e6e8ee; border: 1px solid #333a48;
+            border-radius: 8px; padding: 9px 11px; font-size: 14px; font-family: inherit; }
+    textarea { min-height: 170px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    label { display: block; font-size: 13px; color: #9aa3b2; margin: 14px 0 5px; }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; }
+    .row > div { flex: 1; min-width: 160px; }
+    .flash { padding: 11px 15px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+    .flash.ok { background: #10391f; color: #8be0a4; }
+    .flash.error { background: #3d1a1a; color: #ff9d9d; }
+    .flash.warn { background: #3a3417; color: #e8d06a; }
+    .muted { color: #717a8a; font-size: 13px; }
+    pre { background: #0b0d11; border: 1px solid #262b36; border-radius: 8px; padding: 14px;
+          overflow-x: auto; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
+    button:disabled, .btn.busy { opacity: .65; cursor: progress; pointer-events: none; }
+    .spinner { display: inline-block; width: 13px; height: 13px; margin-right: 7px; vertical-align: -2px;
+               border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%;
+               animation: girar .8s linear infinite; }
+    .spinner.dark { border-color: rgba(154,163,178,.35); border-top-color: #9aa3b2; }
+    @keyframes girar { to { transform: rotate(360deg); } }
+    code { background: #0b0d11; padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🏒 Sincronizador FMP</h1>
+    <nav>
+      <a href="{{ url_for('dashboard') }}">Panel</a>
+      <a href="{{ url_for('config') }}">Configuración</a>
+      {% if not probe_mode %}<a href="{{ url_for('teams') }}">Competiciones y equipos</a>
+      <a href="{{ url_for('diagnostico_view') }}">Diagnóstico</a>{% endif %}
+      <a href="{{ url_for('browser_test') }}">Prueba Chromium</a>
+    </nav>
+  </header>
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+    <div class="muted" style="margin-top:40px;text-align:center;font-size:12px">
+      Versión {{ app_version }}
+    </div>
+  </main>
+  <script>
+    // Botones «ocupados»: al pulsar se deshabilitan y muestran un indicador, para
+    // que se vea que algo está pasando y no se lance dos veces.
+    function ponerOcupado(el, texto) {
+      if (!el || el.dataset.ocupado) return false;
+      el.dataset.ocupado = "1";
+      el.dataset.textoOriginal = el.innerHTML;
+      el.innerHTML = '<span class="spinner"></span>' + (texto || el.textContent.trim());
+      if (el.tagName === "BUTTON") el.disabled = true; else el.classList.add("busy");
+      return true;
+    }
+    document.addEventListener("click", function (e) {
+      const a = e.target.closest("a[data-busy]");
+      if (!a) return;
+      if (a.dataset.ocupado) { e.preventDefault(); return; }
+      ponerOcupado(a, a.dataset.busy);
+    });
+    document.addEventListener("submit", function (e) {
+      if (e.defaultPrevented) return;  // p. ej. un confirm() cancelado
+      const b = e.submitter || e.target.querySelector("button");
+      if (!b) return;
+      if (b.dataset.ocupado) { e.preventDefault(); return; }
+      // El valor del botón tiene que viajar aunque se deshabilite.
+      if (b.name) { const h = document.createElement("input"); h.type = "hidden";
+        h.name = b.name; h.value = b.value; e.target.appendChild(h); }
+      ponerOcupado(b, b.dataset.busy);
+    });
+    // Al volver con «atrás», el navegador puede restaurar la página con el botón bloqueado.
+    window.addEventListener("pageshow", function (e) {
+      if (!e.persisted) return;
+      document.querySelectorAll("[data-ocupado]").forEach(function (el) {
+        el.innerHTML = el.dataset.textoOriginal; delete el.dataset.ocupado;
+        el.disabled = false; el.classList.remove("busy");
+      });
+    });
+  </script>
+</body>
+</html>

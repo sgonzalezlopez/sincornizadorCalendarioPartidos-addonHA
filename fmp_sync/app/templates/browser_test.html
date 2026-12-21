@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Prueba de Chromium</h2>
+<div class="card">
+  <p>Lee los equipos y ligas guardados en la configuración local desde el calendario visible. No escribe en Google Calendar.</p>
+  {% if running %}
+    <p>Prueba en curso. <a href="{{ url_for('browser_test') }}">Actualizar resultado</a></p>
+  {% else %}
+    <form method="post" action="{{ url_for('browser_test') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Ejecutar prueba</button></form>
+  {% endif %}
+  {% if result %}
+    <h3>Último resultado (código {{ result.exit_code }})</h3>
+    <pre>{{ result.log }}</pre>
+    <pre>{{ result.output }}</pre>
+  {% endif %}
+</div>
+{% endblock %}

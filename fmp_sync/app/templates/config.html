@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Configuración</h2>
+<form method="post" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <label>Equipos seguidos</label>
+  {% if cfg.teams %}
+  <table>
+    <tr><th>Equipo</th><th>Ligas</th><th>Prefijo del título</th><th>Quitar</th></tr>
+    {% for t in cfg.teams %}
+      <tr>
+        <td>{{ t.name }}
+          <input type="hidden" name="tname_{{ loop.index0 }}" value="{{ t.name }}">
+          <input type="hidden" name="tleagues_{{ loop.index0 }}" value='{{ t.leagues|tojson }}'>
+          <input type="hidden" name="tids_{{ loop.index0 }}" value='{{ (t.ids or {})|tojson }}'>
+        </td>
+        <td>{{ t.leagues|join(', ') }}</td>
+        <td><input name="prefix_{{ loop.index0 }}" value="{{ t.prefix }}"></td>
+        <td style="text-align:center">
+          <input type="checkbox" name="delete_{{ loop.index0 }}" style="width:auto">
+        </td>
+      </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+    <div class="muted">Aún no sigues ningún equipo.</div>
+  {% endif %}
+  <input type="hidden" name="team_count" value="{{ cfg.teams|length }}">
+  <div class="muted">Los equipos y ligas permanecen exclusivamente en la configuración local.</div>
+  <div class="row">
+    <div><label>Nuevo equipo (nombre exacto en el portal)</label>
+      <input name="new_team_name" placeholder="Nombre del equipo"></div>
+    <div><label>IDs de ligas, separados por comas</label>
+      <input name="new_team_leagues" placeholder="ID de competición"></div>
+    <div><label>Prefijo opcional</label><input name="new_team_prefix" placeholder="🏒 Liga: "></div>
+  </div>
+  <div class="muted">Pulsa Guardar para añadir el equipo. Si no quieres añadir ninguno, deja los tres campos vacíos.</div>
+
+  <div class="row">
+    <div>
+      <label>ID del calendario de Google</label>
+      <input name="calendar_id" value="{{ cfg.calendar_id }}" placeholder="…@group.calendar.google.com">
+    </div>
+    <div>
+      <label>Fichero de la cuenta de servicio</label>
+      <input name="service_account_file" value="{{ cfg.service_account_file }}">
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <label>Duración del partido (min)</label>
+      <input name="duration_min" type="number" min="1" value="{{ cfg.duration_min }}">
+    </div>
+    <div>
+      <label>Aviso antes del partido (min, 0 = sin aviso)</label>
+      <input name="reminder_min" type="number" min="0" value="{{ cfg.reminder_min }}">
+    </div>
+    <div>
+      <label>Color de los partidos sin hora</label>
+      <select name="pending_color">
+        <option value="">(sin cambio)</option>
+        {% for c in colors %}
+          <option value="{{ c }}" {{ 'selected' if cfg.pending_color == c else '' }}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label>Sincronizar cada (horas)</label>
+      <input name="sync_every_hours" type="number" min="1" value="{{ cfg.sync_every_hours }}">
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <label>Zona horaria</label>
+      <input name="timezone" value="{{ cfg.timezone }}">
+    </div>
+    <div>
+      <label>User-Agent (avanzado, no hace falta tocar)</label>
+      <input name="user_agent" value="{{ cfg.user_agent }}">
+    </div>
+  </div>
+
+  <h2>Al arrancar</h2>
+  <label style="display:flex;gap:8px;align-items:center;color:inherit">
+    <input type="checkbox" name="sync_on_start" style="width:auto" {{ 'checked' if cfg.sync_on_start else '' }}>
+    Sincronizar al arrancar la aplicación y enviar un aviso con la versión y el resultado
+  </label>
+  <div class="muted">Incluye los reinicios tras «Actualizar y reiniciar». Si falla, se aplican los reintentos.</div>
+
+  <h2>Avisos de cambios en los partidos</h2>
+  <label style="display:flex;gap:8px;align-items:center;color:inherit">
+    <input type="checkbox" name="notify_changes" style="width:auto" {{ 'checked' if cfg.notify_changes else '' }}>
+    Avisar al móvil cuando haya partidos nuevos, eliminados o con cambios de fecha, hora, pista o resultado
+  </label>
+  <div class="muted">Se envía un único mensaje por sincronización con todos los cambios. Usa los canales de abajo.</div>
+
+  <h2>Errores: reintentos y avisos</h2>
+  <div class="muted">Solo para las sincronizaciones automáticas. Si una falla, se reintenta;
+    si fallan todos los intentos, se envía un aviso al móvil (uno solo, hasta que vuelva a ir bien,
+    y entonces otro diciendo que se ha recuperado).</div>
+  <div class="row">
+    <div>
+      <label>Reintentos (0 = ninguno)</label>
+      <input name="retries" type="number" min="0" max="10" value="{{ cfg.retries }}">
+    </div>
+    <div>
+      <label>Minutos entre reintentos</label>
+      <input name="retry_wait_min" type="number" min="1" value="{{ cfg.retry_wait_min }}">
+    </div>
+  </div>
+  <label>Aviso por ntfy: URL del tema</label>
+  <input name="ntfy_url" value="{{ cfg.ntfy_url }}" placeholder="https://ntfy.sh/un-nombre-dificil-de-adivinar">
+  <div class="muted">Instala la app ntfy, suscríbete a ese mismo tema y pega aquí la URL. Déjalo vacío para no usarlo.</div>
+  <div class="row">
+    <div>
+      <label>Aviso por Telegram: token del bot</label>
+      <input name="telegram_token" value="{{ cfg.telegram_token }}" placeholder="123456:ABC…" autocomplete="off">
+    </div>
+    <div>
+      <label>Telegram: chat id</label>
+      <input name="telegram_chat_id" value="{{ cfg.telegram_chat_id }}" placeholder="123456789">
+    </div>
+  </div>
+
+  <h2>Home Assistant (MQTT)</h2>
+  <div class="muted">Opcional. Publica el estado del sincronizador en Home Assistant y añade allí un botón
+    para sincronizar. El dispositivo aparece solo. Deja el servidor vacío para no usarlo.</div>
+  <div class="row">
+    <div>
+      <label>Servidor (IP de Home Assistant)</label>
+      <input name="mqtt_host" value="{{ cfg.mqtt_host }}" placeholder="192.168.1.10">
+    </div>
+    <div>
+      <label>Puerto</label>
+      <input name="mqtt_port" type="number" min="1" max="65535" value="{{ cfg.mqtt_port }}">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label>Usuario</label>
+      <input name="mqtt_user" value="{{ cfg.mqtt_user }}" autocomplete="off">
+    </div>
+    <div>
+      <label>Contraseña</label>
+      <input name="mqtt_password" type="password" autocomplete="new-password"
+             placeholder="{{ 'guardada (vacío = no cambiarla)' if cfg.mqtt_password else '' }}">
+    </div>
+  </div>
+  <div class="muted">Estado: <b>{{ mqtt_status }}</b> (recarga la página para actualizarlo)</div>
+
+  <div style="margin-top:18px"><button>Guardar</button></div>
+</form>
+
+<form method="post" action="{{ url_for('notificar_prueba') }}" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="secondary">Enviar aviso de prueba</button>
+  <span class="muted" style="margin-left:10px">Usa lo que esté guardado.</span>
+</form>
+
+<div class="card muted">
+  Los partidos con hora pendiente se marcan con <code>¿?</code> delante y con el color elegido,
+  y se crean como evento de todo el día hasta que la federación publique la hora.
+  El acceso a la API (portal y sg_token) se gestiona solo; solo hay que tocarlo si SIDGAD cambia su web.
+</div>
+{% endblock %}
