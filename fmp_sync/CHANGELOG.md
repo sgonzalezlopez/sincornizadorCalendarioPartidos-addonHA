@@ -1,3 +1,10 @@
+## 0.1.2
+
+- Trazas de depuración de la prueba Chromium en el Registro del complemento: tiempos de arranque y carga, respuestas HTTP con error, peticiones fallidas, errores de consola/JS y bloqueos.
+- Al fallar una liga guarda captura de pantalla y texto visible en `/data/probe-debug` (visibles desde el panel).
+- Nuevas opciones `debug` (trazas detalladas) y `probe_timeout` (10–120 s, por defecto 60).
+- Log de la prueba ampliado a 20.000 caracteres.
+
 ## 0.1.1
 
 - Elimina valores de equipos y ligas predeterminados; configuración exclusivamente local.

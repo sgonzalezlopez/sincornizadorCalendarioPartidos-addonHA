@@ -8,10 +8,15 @@
   {% else %}
     <form method="post" action="{{ url_for('browser_test') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Ejecutar prueba</button></form>
   {% endif %}
+  <p><small>Timeout por paso: {{ probe_timeout }} s. Las trazas también salen en el Registro del complemento.</small></p>
   {% if result %}
     <h3>Último resultado (código {{ result.exit_code }})</h3>
     <pre>{{ result.log }}</pre>
     <pre>{{ result.output }}</pre>
+  {% endif %}
+  {% if debug_files %}
+    <h3>Diagnóstico de fallos recientes</h3>
+    <ul>{% for f in debug_files %}<li><a href="{{ url_for('browser_debug_file', name=f) }}" target="_blank">{{ f }}</a></li>{% endfor %}</ul>
   {% endif %}
 </div>
 {% endblock %}

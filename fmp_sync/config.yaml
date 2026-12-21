@@ -1,5 +1,5 @@
 name: "FMP Hockey Sync"
-version: "0.1.1"
+version: "0.1.2"
 slug: "fmp_sync"
 description: "Sincronizador de partidos FMP y prueba de Chromium"
 arch:
@@ -19,6 +19,10 @@ map:
 options:
   mode: probe
   import_on_start: false
+  debug: true
+  probe_timeout: 60
 schema:
   mode: list(probe|legacy)
   import_on_start: bool
+  debug: bool
+  probe_timeout: int(10,120)

@@ -8,7 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
-from flask import abort, redirect, render_template, request, session, url_for
+from flask import abort, redirect, render_template, request, send_file, session, url_for
 from waitress import serve
 import app as original
 
@@ -18,6 +18,12 @@ app.config.update(SESSION_COOKIE_NAME="fmp_ha_session", SESSION_COOKIE_HTTPONLY=
                   SESSION_COOKIE_SAMESITE="Lax")
 _lock = threading.Lock()
 BASE = Path(__file__).resolve().parent
+PROBE_TIMEOUT = max(10, min(120, int(os.environ.get("FMP_PROBE_TIMEOUT", "60"))))
+DEBUG_DIR = Path(os.environ.get("FMP_DEBUG_DIR", "/data/probe-debug"))
+
+
+def log(msg):
+    print(f"[fmp] {msg}", flush=True)
 
 
 class IngressOnly:
@@ -76,20 +82,33 @@ def _probe_worker():
             original.store.set_value("browser_probe_result", {
                 "exit_code": 1, "output": "", "log": str(exc)})
             return
+        log(f"Prueba Chromium iniciada: {len(targets)} liga(s), timeout {PROBE_TIMEOUT}s por paso")
+        total = min(1800, max(160, (2 * PROBE_TIMEOUT + 40) * len(targets) + 60))
         proc = subprocess.run(
             [sys.executable, str(BASE / "browser_probe.py"), "--db", original.DB_PATH,
-             "--headless", "--timeout", "30"],
-            capture_output=True, text=True, timeout=min(900, max(160, 70 * len(targets) + 30)),
+             "--headless", "--timeout", str(PROBE_TIMEOUT)],
+            capture_output=True, text=True, timeout=total,
         )
+        # Volcar las trazas al log del complemento (Ajustes → Apps → FMP Hockey Sync → Registro)
+        for line in proc.stderr.splitlines():
+            print(line, flush=True)
+        log(f"Prueba Chromium terminada con código {proc.returncode}")
         original.store.set_value("browser_probe_result", {
             "exit_code": proc.returncode, "output": proc.stdout[-60000:],
-            "log": proc.stderr[-2000:]})
-    except subprocess.TimeoutExpired:
-        original.store.set_value("browser_probe_result", {"exit_code": 2, "output": "",
-                                                           "log": "Tiempo de prueba agotado"})
+            "log": proc.stderr[-20000:]})
+    except subprocess.TimeoutExpired as exc:
+        err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        for line in err.splitlines():
+            print(line, flush=True)
+        log(f"Prueba Chromium abortada: superó {exc.timeout}s en total")
+        original.store.set_value("browser_probe_result", {
+            "exit_code": 2, "output": "",
+            "log": (err[-18000:] + f"\nTiempo total de prueba agotado ({exc.timeout}s)")})
     except Exception as exc:
+        import traceback
+        log("Error lanzando la prueba Chromium:\n" + traceback.format_exc())
         original.store.set_value("browser_probe_result", {"exit_code": 2, "output": "",
-                                                           "log": type(exc).__name__})
+                                                           "log": f"{type(exc).__name__}: {exc}"})
     finally:
         _lock.release()
 
@@ -100,11 +119,26 @@ def browser_test():
         if _lock.acquire(blocking=False):
             threading.Thread(target=_probe_worker, daemon=True).start()
         return redirect(url_for("browser_test"))
+    files = sorted(DEBUG_DIR.glob("liga*"), reverse=True)[:10] if DEBUG_DIR.is_dir() else []
     return render_template("browser_test.html", running=_lock.locked(),
-                           result=original.store.get_value("browser_probe_result"))
+                           result=original.store.get_value("browser_probe_result"),
+                           debug_files=[f.name for f in files], probe_timeout=PROBE_TIMEOUT)
+
+
+@app.route("/browser-test/debug/<name>")
+def browser_debug_file(name):
+    if not re.fullmatch(r"liga\d{1,15}-\d{8}-\d{6}\.(png|txt)", name):
+        abort(404)
+    path = DEBUG_DIR / name
+    if not path.is_file():
+        abort(404)
+    return send_file(path, mimetype="image/png" if name.endswith(".png") else "text/plain")
 
 
 def main():
+    log(f"Arrancando FMP Hockey Sync {os.environ.get('FMP_VERSION', '?')} "
+        f"modo={'probe' if PROBE else 'legacy'} debug={os.environ.get('FMP_DEBUG', '0')} "
+        f"timeout_prueba={PROBE_TIMEOUT}s")
     if not PROBE:
         original.start_background()
     serve(IngressOnly(app), host="0.0.0.0", port=8099, threads=4)

@@ -54,9 +54,15 @@ def main():
             path.chmod(0o600)
     os.umask(0o077)
     os.chdir(DATA)
-    os.environ.update(FMP_DB=str(DB), FMP_PORT="8099", FMP_VERSION="0.1.1",
+    os.environ.update(FMP_DB=str(DB), FMP_PORT="8099", FMP_VERSION="0.1.2",
                       FMP_MODE="legacy" if options.get("mode") == "legacy" else "probe",
+                      FMP_DEBUG="1" if options.get("debug") else "0",
+                      FMP_PROBE_TIMEOUT=str(options.get("probe_timeout", 60)),
+                      FMP_DEBUG_DIR=str(DATA / "probe-debug"),
                       HOME=account.pw_dir)
+    print(f"[fmp] Opciones: mode={options.get('mode')} debug={bool(options.get('debug'))} "
+          f"probe_timeout={options.get('probe_timeout', 60)} "
+          f"import_on_start={bool(options.get('import_on_start'))}", flush=True)
     os.initgroups(account.pw_name, account.pw_gid)
     os.setgid(account.pw_gid)
     os.setuid(account.pw_uid)

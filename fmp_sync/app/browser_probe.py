@@ -12,6 +12,8 @@ import sys
 import unicodedata
 from datetime import datetime
 from urllib.parse import urlencode, urlsplit
+import time
+from pathlib import Path
 
 PORTAL = "https://www.hockeypatines.fmp.es/"
 TABLE = "table.sidgad-calendario-table"
@@ -21,6 +23,62 @@ TIME = re.compile(r"(?<!\d)\d{1,2}:\d{2}(?!\d)")
 
 class ProbeError(RuntimeError):
     pass
+
+
+DEBUG = os.environ.get("FMP_DEBUG", "0") == "1"
+DEBUG_DIR = Path(os.environ.get("FMP_DEBUG_DIR", "/data/probe-debug"))
+_T0 = time.monotonic()
+
+
+def log(msg, *, debug=False):
+    """Traza a stderr (log del complemento). Nunca URLs completas, tokens ni cookies."""
+    if debug and not DEBUG:
+        return
+    print(f"[probe +{time.monotonic() - _T0:6.1f}s] {msg}", file=sys.stderr, flush=True)
+
+
+def safe_url(raw):
+    """host + ruta, sin query ni fragmento; trozos largos (posibles tokens) ocultos."""
+    u = urlsplit(raw)
+    if u.scheme in ("blob", "data"):
+        return u.scheme + ":…"
+    parts = ["…" if len(x) > 24 else x for x in u.path.split("/")]
+    return f"{u.hostname or ''}{'/'.join(parts)}"
+
+
+def save_debug(page, league, reason):
+    """Guarda captura y texto visible al fallar para ver en qué estado quedó la página."""
+    try:
+        DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+        os.chmod(DEBUG_DIR, 0o700)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        base = DEBUG_DIR / f"liga{league}-{stamp}"
+        page.screenshot(path=str(base) + ".png", full_page=True, timeout=10000)
+        text = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
+        info = page.evaluate("""() => ({
+            title: document.title,
+            readyState: document.readyState,
+            tables: document.querySelectorAll('table').length,
+            calendarTables: document.querySelectorAll('table.sidgad-calendario-table').length,
+            visibleCalendarRows: Array.from(document.querySelectorAll(
+                'table.sidgad-calendario-table tbody tr')).filter(r => r.getClientRects().length).length,
+            spinners: Array.from(document.querySelectorAll('.sidgad-spinner, .sidgad-loading-texto'))
+                .filter(e => e.getClientRects().length).length,
+            iframes: document.querySelectorAll('iframe').length,
+        })""")
+        Path(str(base) + ".txt").write_text(
+            f"motivo: {reason}\n{json.dumps(info, ensure_ascii=False)}\n\n{text[:20000]}",
+            encoding="utf-8")
+        for f in (str(base) + ".png", str(base) + ".txt"):
+            os.chmod(f, 0o600)
+        log(f"liga {league}: estado DOM {json.dumps(info, ensure_ascii=False)}")
+        log(f"liga {league}: texto visible (inicio): {' | '.join(text.split())[:400]!r}")
+        log(f"liga {league}: captura guardada en {base}.png")
+        # conservar solo las 20 más recientes
+        for old in sorted(DEBUG_DIR.glob("liga*"))[:-40]:
+            old.unlink(missing_ok=True)
+    except Exception as exc:  # noqa: BLE001
+        log(f"liga {league}: no se pudo guardar diagnóstico ({type(exc).__name__}: {exc})")
 
 
 def norm(text):
@@ -116,6 +174,33 @@ def classify_rows(rows, team):
 def read_league(context, league, teams, timeout_ms):
     page = context.new_page()
     refusals = []
+    stats = {"responses": 0, "errors": 0, "failed": 0}
+
+    def on_any_response(response):
+        stats["responses"] += 1
+        status = response.status
+        rtype = response.request.resource_type
+        if status >= 400:
+            stats["errors"] += 1
+            log(f"liga {league}: HTTP {status} {rtype} {safe_url(response.url)}")
+        elif rtype in ("document", "xhr", "fetch"):
+            log(f"liga {league}: HTTP {status} {rtype} {safe_url(response.url)}", debug=True)
+
+    def on_failed(request):
+        stats["failed"] += 1
+        log(f"liga {league}: petición fallida {request.resource_type} "
+            f"{safe_url(request.url)} ({request.failure})")
+
+    def on_console(msg):
+        if msg.type in ("error", "warning") or DEBUG:
+            log(f"liga {league}: consola[{msg.type}] {msg.text[:300]}")
+
+    page.on("response", on_any_response)
+    page.on("requestfailed", on_failed)
+    page.on("console", on_console)
+    page.on("pageerror", lambda exc: log(f"liga {league}: error JS {str(exc)[:300]}"))
+    page.on("crash", lambda _p: log(f"liga {league}: la pestaña de Chromium se ha bloqueado (crash)"))
+
     def check_response(response):
         # Solo códigos de denegación del documento o de servicios de datos de SIDGAD.
         # Nunca registrar URLs completas, tokens, cookies ni cuerpos de red.
@@ -128,15 +213,29 @@ def read_league(context, league, teams, timeout_ms):
             refusals.append(response.status)
     page.on("response", check_response)
     url = PORTAL + "?" + urlencode({"liga": league, "vista": "calendar"})
+    log(f"liga {league}: abriendo calendario (timeout {timeout_ms // 1000}s)")
     try:
+        stage = "carga de la página"
         try:
-            page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            t = time.monotonic()
+            resp = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            log(f"liga {league}: documento cargado en {time.monotonic() - t:.1f}s "
+                f"(HTTP {resp.status if resp else '¿?'})")
+            stage = "espera de la tabla"
+            t = time.monotonic()
             page.locator(TABLE + " tbody tr:has(td)").first.wait_for(
                 state="visible", timeout=timeout_ms)
+            log(f"liga {league}: tabla visible en {time.monotonic() - t:.1f}s")
         except Exception as exc:
+            log(f"liga {league}: fallo en {stage}: {type(exc).__name__}: "
+                f"{str(exc).splitlines()[0][:200] if str(exc) else ''}")
+            log(f"liga {league}: respuestas={stats['responses']} errores_http={stats['errors']} "
+                f"fallidas={stats['failed']}")
+            save_debug(page, league, f"{stage}: {type(exc).__name__}")
             if refusals:
                 raise ProbeError(f"Acceso rechazado (HTTP {refusals[0]}). Se detiene la prueba.") from None
-            raise ProbeError(f"No apareció la tabla del calendario ({type(exc).__name__}).") from None
+            raise ProbeError(f"No apareció la tabla del calendario ({type(exc).__name__} "
+                             f"en {stage}). Revisa el log del complemento.") from None
         if refusals:
             raise ProbeError(f"Acceso rechazado (HTTP {refusals[0]}). Se detiene la prueba.")
         # Esperar brevemente a que el contenido deje de cambiar, sin recargar la web.
@@ -154,9 +253,12 @@ def read_league(context, league, teams, timeout_ms):
             previous = rows
             page.wait_for_timeout(500)
         else:
+            save_debug(page, league, "tabla inestable")
             raise ProbeError("La tabla no se estabilizó; no se considera un resultado fiable.")
         if not rows:
+            save_debug(page, league, "sin filas visibles")
             raise ProbeError("No hay filas visibles.")
+        log(f"liga {league}: {len(rows)} filas visibles leídas")
         results = []
         for team in teams:
             matches, skipped = classify_rows(rows, team)
@@ -177,7 +279,7 @@ def main(argv=None):
                    help="Liga configurada a probar. Por defecto, todas las configuradas.")
     p.add_argument("--headless", action="store_true", help="Sin ventana (por ejemplo, SSH).")
     p.add_argument("--chromium-path", help="Chromium ya instalado en el sistema.")
-    p.add_argument("--timeout", type=int, default=45, help="Espera máxima por operación, segundos.")
+    p.add_argument("--timeout", type=int, default=int(os.environ.get("FMP_PROBE_TIMEOUT", "45")), help="Espera máxima por operación, segundos.")
     args = p.parse_args(argv)
     if not 5 <= args.timeout <= 120:
         p.error("--timeout debe estar entre 5 y 120 segundos")
@@ -198,7 +300,10 @@ def main(argv=None):
             options = {"headless": args.headless, "chromium_sandbox": True}
             if args.chromium_path:
                 options["executable_path"] = args.chromium_path
+            log(f"Lanzando Chromium (headless={args.headless}, ligas={list(targets)})")
+            t = time.monotonic()
             browser = pw.chromium.launch(**options)
+            log(f"Chromium {browser.version} listo en {time.monotonic() - t:.1f}s")
             try:
                 context = browser.new_context()
                 try:
@@ -216,8 +321,9 @@ def main(argv=None):
                 browser.close()
     except Exception as exc:
         # No imprimir información potencialmente sensible de la sesión.
-        print(f"No se pudo ejecutar Chromium ({type(exc).__name__}). "
-              "Comprueba la instalación, arquitectura y DISPLAY.", file=sys.stderr)
+        first = str(exc).splitlines()[0][:300] if str(exc) else ""
+        print(f"No se pudo ejecutar Chromium ({type(exc).__name__}: {first}). "
+              "Comprueba la instalación, arquitectura, sandbox y memoria.", file=sys.stderr)
         return 2
     print(json.dumps({"mode": "read_only_probe", "results": results}, ensure_ascii=False, indent=2))
     return 0 if results and all(r["status"] == "candidates" for r in results) else 1
